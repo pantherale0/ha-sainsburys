@@ -239,7 +239,7 @@ async def test_http_error_includes_response_details(hass: HomeAssistant) -> None
             "custom_components.sainsburys.services._entry_for_call",
             return_value=entry,
         ),
-        pytest.raises(HomeAssistantError, match="HTTP 400: INVALID_ITEM: Item unavailable"),
+        pytest.raises(HomeAssistantError) as error,
     ):
         await hass.services.async_call(
             DOMAIN,
@@ -248,6 +248,11 @@ async def test_http_error_includes_response_details(hass: HomeAssistant) -> None
             blocking=True,
             return_response=True,
         )
+
+    assert error.value.translation_key == "action_failed"
+    assert error.value.translation_placeholders == {
+        "error": "HTTP 400: INVALID_ITEM: Item unavailable"
+    }
 
 
 async def test_search_connection_error(hass: HomeAssistant) -> None:

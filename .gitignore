@@ -10,6 +10,7 @@ __pycache__
 .coverage
 .vscode
 coverage.xml
+coverage.json
 .ruff_cache
 
 
