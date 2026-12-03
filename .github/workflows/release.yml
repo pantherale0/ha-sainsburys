@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update release PR or publish merged release
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          target-branch: main
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      - name: Check out the release tag
+        if: steps.release.outputs.release_created == 'true'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag_name }}
+          persist-credentials: false
+
+      - name: Package integration
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
+        run: |
+          git archive --format=zip --output="$RUNNER_TEMP/sainsburys.zip" HEAD:custom_components/sainsburys
+          python - <<'PY'
+          import json
+          import os
+          import zipfile
+
+          archive_path = os.path.join(os.environ["RUNNER_TEMP"], "sainsburys.zip")
+          with zipfile.ZipFile(archive_path) as archive:
+              if archive.testzip() is not None:
+                  raise SystemExit("Release ZIP is corrupt")
+              manifest = json.loads(archive.read("manifest.json"))
+              if manifest["version"] != os.environ["RELEASE_TAG"].removeprefix("v"):
+                  raise SystemExit("Release tag and integration version do not match")
+          PY
+
+      - name: Upload release ZIP
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/sainsburys.zip" --clobber
