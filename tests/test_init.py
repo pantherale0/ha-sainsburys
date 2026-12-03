@@ -68,14 +68,14 @@ async def test_setup_and_unload(
         assert await async_unload_entry(hass, entry)
 
     unload.assert_awaited_once()
-    session.close.assert_awaited_once()
+    session.close.assert_not_awaited()
 
 
-async def test_setup_closes_session_on_failure(
+async def test_setup_does_not_close_ha_managed_session_on_failure(
     hass: HomeAssistant,
     session_data: dict[str, object],
 ) -> None:
-    """Test failed setup closes its dedicated session."""
+    """Test failed setup leaves session cleanup to Home Assistant."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         data={CONF_EMAIL: "person@example.com", CONF_SESSION: session_data},
@@ -99,7 +99,7 @@ async def test_setup_closes_session_on_failure(
     ):
         await async_setup_entry(hass, entry)
 
-    session.close.assert_awaited_once()
+    session.close.assert_not_awaited()
 
 
 async def test_unload_failure_keeps_session(
