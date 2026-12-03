@@ -12,6 +12,8 @@ from pysainsburys.exceptions import AuthError, HttpException
 
 from .const import CONF_SESSION, DEFAULT_SCAN_INTERVAL, DOMAIN, LOGGER
 
+HTTP_STATUS_NOT_FOUND = 404
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from pysainsburys import (
@@ -69,9 +71,13 @@ class SainsburysDataUpdateCoordinator(DataUpdateCoordinator[SainsburysData]):
             basket = await customer.basket.fetch()
             orders = await customer.orders.fetch()
             latest_order = orders.orders[0] if orders.orders else None
-            latest_status = (
-                await customer.orders.latest.status() if latest_order else None
-            )
+            latest_status = None
+            if latest_order:
+                try:
+                    latest_status = await customer.orders.latest.status()
+                except HttpException as err:
+                    if err.status != HTTP_STATUS_NOT_FOUND:
+                        raise
             reservation = await customer.slots.fetch_reservation()
         except AuthError as err:
             raise ConfigEntryAuthFailed(

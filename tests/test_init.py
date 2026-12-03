@@ -159,6 +159,75 @@ async def test_coordinator_update(
     assert entry.data[CONF_SESSION] == refreshed
 
 
+async def test_coordinator_update_without_current_order_status(
+    hass: HomeAssistant,
+    session_data: dict[str, object],
+    sainsburys_data,
+) -> None:
+    """A missing live order status does not fail the account refresh."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="user-123",
+        data={CONF_EMAIL: "person@example.com", CONF_SESSION: session_data},
+    )
+    customer = MagicMock()
+    customer.basket.fetch = AsyncMock(return_value=sainsburys_data.basket)
+    customer.orders.fetch = AsyncMock(
+        return_value=MagicMock(orders=[sainsburys_data.latest_order])
+    )
+    customer.orders.latest.status = AsyncMock(
+        side_effect=UnknownEndpointError(404, "ORDER_NOT_FOUND")
+    )
+    customer.slots.fetch_reservation = AsyncMock(
+        return_value=sainsburys_data.slot_reservation
+    )
+    client = MagicMock()
+    client.get_customer = AsyncMock(return_value=customer)
+    coordinator = SainsburysDataUpdateCoordinator(
+        hass,
+        entry,
+        client,
+        MagicMock(to_dict=MagicMock(return_value=session_data)),
+    )
+
+    result = await coordinator._async_update_data()
+
+    assert result.latest_order is sainsburys_data.latest_order
+    assert result.latest_order_status is None
+    customer.slots.fetch_reservation.assert_awaited_once()
+
+
+async def test_coordinator_update_fails_for_non_404_order_status_error(
+    hass: HomeAssistant,
+    session_data: dict[str, object],
+    sainsburys_data,
+) -> None:
+    """Unexpected status endpoint errors still fail the account refresh."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_SESSION: session_data},
+    )
+    customer = MagicMock()
+    customer.basket.fetch = AsyncMock(return_value=sainsburys_data.basket)
+    customer.orders.fetch = AsyncMock(
+        return_value=MagicMock(orders=[sainsburys_data.latest_order])
+    )
+    customer.orders.latest.status = AsyncMock(
+        side_effect=UnknownEndpointError(500, "failed")
+    )
+    client = MagicMock()
+    client.get_customer = AsyncMock(return_value=customer)
+    coordinator = SainsburysDataUpdateCoordinator(
+        hass,
+        entry,
+        client,
+        MagicMock(),
+    )
+
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+
+
 async def test_unchanged_session_is_not_written(
     hass: HomeAssistant,
     session_data: dict[str, object],
