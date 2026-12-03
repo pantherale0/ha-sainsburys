@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -62,6 +63,24 @@ async def test_sensor_values(sainsburys_data: SainsburysData) -> None:
     )
     assert item_sensor.extra_state_attributes["items"][0]["name"] == "Milk"
     assert entities[0].extra_state_attributes is None
+
+
+def test_monetary_sensor_state_classes() -> None:
+    """Test monetary sensors use the state class supported by Home Assistant."""
+    descriptions = {description.key: description for description in SENSOR_DESCRIPTIONS}
+    monetary_keys = {
+        "basket_total",
+        "basket_subtotal",
+        "basket_savings",
+        "nectar_savings",
+        "latest_order_total",
+    }
+
+    for key in monetary_keys:
+        assert descriptions[key].device_class is SensorDeviceClass.MONETARY
+        assert descriptions[key].state_class is SensorStateClass.TOTAL
+
+    assert descriptions["basket_item_count"].state_class is SensorStateClass.MEASUREMENT
 
 
 def test_invalid_timestamp_helpers() -> None:
