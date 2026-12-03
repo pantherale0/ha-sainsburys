@@ -59,6 +59,7 @@ async def test_user_flow_success(
     auth, client = _mock_login(session_data)
     session = MagicMock(closed=False)
     session.close = AsyncMock()
+    session.detach = MagicMock()
 
     with (
         patch(
@@ -87,7 +88,8 @@ async def test_user_flow_success(
         CONF_SESSION: session_data,
     }
     assert result["result"].unique_id == "user-123"
-    session.close.assert_awaited_once()
+    session.detach.assert_called_once()
+    session.close.assert_not_awaited()
 
 
 async def test_mfa_flow(
@@ -99,6 +101,7 @@ async def test_mfa_flow(
     auth.login.side_effect = MFARequiredError
     session = MagicMock(closed=False)
     session.close = AsyncMock()
+    session.detach = MagicMock()
 
     with (
         patch(
@@ -132,6 +135,41 @@ async def test_mfa_flow(
         "123456",
         exchange_commerce=True,
     )
+    session.detach.assert_called_once()
+
+
+async def test_aborting_mfa_flow_detaches_session(
+    hass: HomeAssistant,
+) -> None:
+    """An abandoned MFA flow releases its temporary session."""
+    auth, _client = _mock_login({})
+    auth.login.side_effect = MFARequiredError
+    session = MagicMock(closed=False)
+    session.close = AsyncMock()
+    session.detach = MagicMock()
+
+    with (
+        patch(
+            "custom_components.sainsburys.config_flow.async_create_clientsession",
+            return_value=session,
+        ),
+        patch(
+            "custom_components.sainsburys.config_flow.GOLAuth",
+            return_value=auth,
+        ),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": config_entries.SOURCE_USER},
+            data=USER_INPUT,
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "mfa"
+
+        hass.config_entries.flow.async_abort(result["flow_id"])
+
+    session.detach.assert_called_once()
+    session.close.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
